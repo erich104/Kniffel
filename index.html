@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kniffel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Trebuchet MS","Comic Sans MS",sans-serif;background:#ffe9a8;color:#2b2b2b}
+main{max-width:720px;margin:0 auto;padding:14px}
+h1,h2{margin:.3em 0;text-align:center}
+.card{background:#fff;border:3px solid #2b2b2b;border-radius:18px;box-shadow:4px 4px 0 #2b2b2b;padding:14px;margin:12px 0;text-align:center}
+button,input{font:inherit;color:inherit}
+button{background:#ffd23f;border:3px solid #2b2b2b;border-radius:12px;padding:8px 14px;box-shadow:2px 2px 0 #2b2b2b;cursor:pointer;font-weight:bold}
+button:active{transform:translate(2px,2px);box-shadow:none}
+button.on{background:#7dd3fc}
+input{border:3px solid #2b2b2b;border-radius:12px;padding:8px;width:100%;max-width:280px;text-align:center}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;margin:6px 0}
+.sw{width:34px;height:34px;border-radius:50%;padding:0}
+.sw.on{outline:4px solid #2b2b2b;outline-offset:2px}
+.hs{padding:2px;border-radius:14px}
+.die{font-size:54px;line-height:1;width:72px;height:72px;padding:0;background:#fff}
+.die.held{background:#a7f3d0;transform:translateY(-6px)}
+.die:disabled{opacity:.7;cursor:default}
+.big{font-size:1.2em}
+.pl{padding:6px 12px;border:3px solid transparent;border-radius:16px}
+.pl.turn{border-color:#2b2b2b;background:#fff3b0}
+table{width:100%;border-collapse:collapse}
+td,th{border-bottom:2px dashed #bbb;padding:4px;text-align:center}
+td:first-child{text-align:left;font-weight:bold}
+td.me{background:#fff3b0}
+td button{padding:2px 10px;background:#bbf7d0}
+tr.sum td{border-top:3px solid #2b2b2b;font-size:1.15em;font-weight:bold}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getDatabase,ref,onValue,set,update,get} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+// >>> HIER deine Firebase-Daten einfügen (siehe README) <<<
+const firebaseConfig={
+  apiKey: "AIzaSyCZ6P9gSkO1reL6bYa8l8qwiJlBuC2PXyA",
+  authDomain: "kniffeltogo.firebaseapp.com",
+  databaseURL: "https://kniffeltogo-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "kniffeltogo",
+  storageBucket: "kniffeltogo.firebasestorage.app",
+  messagingSenderId: "772992358698",
+  appId: "1:772992358698:web:a3d586c135473411a42653",
+  measurementId: "G-62EFJVVMF3"
+};
+const db=getDatabase(initializeApp(firebaseConfig));
+
+const $=s=>document.querySelector(s), app=$('#app'), LS='kniffel-v1';
+const E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let me=JSON.parse(localStorage.getItem(LS)||'{}'), game=null, unsub=null, screen;
+me.avatar=me.avatar||{name:'',sex:'m',hair:0,hairC:'#4a2c17',eye:'#3b82f6',shirt:'#ef4444'};
+const save=()=>localStorage.setItem(LS,JSON.stringify(me));
+const gref=()=>ref(db,'games/'+me.code);
+
+/* ---------- Charakter ---------- */
+const HC=['#2b1b12','#4a2c17','#8b5a2b','#c68642','#e6c35c','#f2e2a0','#d9482b','#a33b8f','#3b6fd9','#2fb59b','#9aa0a6','#f4f4f4'];
+const EC=['#3b82f6','#2e8b57','#7a4a21','#6b7280','#8d6e1f','#7c3aed'];
+const SC=['#ef4444','#f59e0b','#facc15','#22c55e','#06b6d4','#3b82f6','#8b5cf6','#ec4899','#f8fafc','#334155','#7c4a21','#fb7185'];
+const CAP='M24 46Q22 18 50 18Q78 18 76 46Q70 32 50 32Q30 32 24 46Z';
+// je Frisur: [hinten, vorne] – Pfad-Text oder fertiges SVG-Element
+const HAIR={
+ m:[['',CAP],
+    ['','M23 48Q18 16 50 16Q82 16 77 48Q72 30 58 30Q42 34 30 40Q26 42 23 48ZM30 26Q40 12 58 18Q50 24 30 26Z'],
+    ['','M24 46L20 24L33 32L36 12L47 28L56 10L62 28L74 14L76 46Q70 34 50 34Q30 34 24 46Z'],
+    ['M22 46Q20 12 50 12Q80 12 78 46L81 78L19 78Z','M26 44Q30 24 50 24Q70 24 74 44Q62 34 50 34Q38 34 26 44Z'],
+    ['<circle cx="28" cy="32" r="13"/><circle cx="50" cy="22" r="15"/><circle cx="72" cy="32" r="13"/><circle cx="22" cy="50" r="10"/><circle cx="78" cy="50" r="10"/>','M28 40Q34 28 50 30Q66 28 72 40Q60 34 50 36Q40 34 28 40Z']],
+ w:[['M20 50Q18 12 50 12Q82 12 80 50L86 102L14 102Z','M24 48Q28 22 50 22Q72 22 76 48Q64 32 50 30Q36 32 24 48Z'],
+    ['M20 46Q18 12 50 12Q82 12 80 46L81 70Q80 76 72 76L28 76Q20 76 19 70Z','M24 46Q24 22 50 20Q76 22 76 46L69 34L60 42L50 32L40 42L31 34Z'],
+    ['M70 30Q100 40 86 96Q74 70 68 46Z',CAP],
+    ['<circle cx="50" cy="14" r="11"/>',CAP],
+    ['<ellipse cx="20" cy="66" rx="9" ry="20"/><ellipse cx="80" cy="66" rx="9" ry="20"/>','M24 46Q22 18 50 18Q78 18 76 46L66 34L50 38L34 34Z']]
+};
+const P=s=>s[0]=='<'?s:s?`<path d="${s}"/>`:'';
+function avatar(a,size=120){
+ const [b,f]=HAIR[a.sex][a.hair], K='stroke="#2b2b2b" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"';
+ const H=s=>`<g fill="${a.hairC}" ${K}>${P(s)}</g>`, skin='#ffd7b5';
+ const eye=x=>`<ellipse cx="${x}" cy="53" rx="6" ry="7" fill="#fff" ${K} stroke-width="2.5"/><circle cx="${x}" cy="54" r="3.8" fill="${a.eye}"/><circle cx="${x}" cy="54" r="1.8" fill="#111"/><circle cx="${x+1.5}" cy="52" r="1" fill="#fff"/>`;
+ return `<svg viewBox="0 0 100 120" width="${size}" height="${size*1.2}" role="img" aria-label="Charakter">
+ ${H(b)}
+ <rect x="43" y="72" width="14" height="16" fill="${skin}" ${K}/>
+ <path d="M16 120Q18 88 50 84Q82 88 84 120Z" fill="${a.shirt}" ${K}/>
+ <circle cx="24" cy="54" r="5" fill="${skin}" ${K}/><circle cx="76" cy="54" r="5" fill="${skin}" ${K}/>
+ <circle cx="50" cy="50" r="26" fill="${skin}" ${K}/>
+ ${eye(41)}${eye(59)}
+ <path d="M34 43Q41 39 47 43M53 43Q59 39 66 43" fill="none" ${K}/>
+ <path d="M50 56Q53 62 49 62" fill="none" ${K} stroke-width="2.5"/>
+ <path d="M42 66Q50 73 58 66" fill="none" ${K}/>
+ <circle cx="35" cy="63" r="4" fill="#ff8fa3" opacity=".4"/><circle cx="65" cy="63" r="4" fill="#ff8fa3" opacity=".4"/>
+ ${H(f)}</svg>`;
+}
+
+/* ---------- Spielregeln ---------- */
+const CATS=[['ones','Einser'],['twos','Zweier'],['threes','Dreier'],['fours','Vierer'],['fives','Fünfer'],['sixes','Sechser'],['three','Dreierpasch'],['four','Viererpasch'],['full','Full House'],['small','Kleine Straße'],['large','Große Straße'],['kniffel','Kniffel'],['chance','Chance']];
+function calc(d,k){
+ const c=[0,0,0,0,0,0,0]; d.forEach(v=>c[v]++);
+ const sum=d.reduce((a,b)=>a+b,0), m=Math.max(...c), s=[...new Set(d)].sort().join(''), i=CATS.findIndex(x=>x[0]==k);
+ if(i<6) return c[i+1]*(i+1);
+ return {three:m>=3?sum:0, four:m>=4?sum:0, full:c.includes(3)&&c.includes(2)?25:0,
+  small:/1234|2345|3456/.test(s)?30:0, large:s=='12345'||s=='23456'?40:0, kniffel:m==5?50:0, chance:sum}[k];
+}
+
+/* ---------- Ansichten ---------- */
+function view(){ ({creator,lobby,game:gameView})[screen](); }
+function creator(){
+ const a=me.avatar;
+ const sw=(k,l)=>`<div class="row">${l.map(c=>`<button class="sw ${a[k]==c?'on':''}" style="background:${c}" aria-label="Farbe ${c}" data-a="set" data-k="${k}" data-v="${c}"></button>`).join('')}</div>`;
+ app.innerHTML=`<h1>🎲 Kniffel</h1><div class="card"><h2>Dein Charakter</h2>
+ <div class="row">${avatar(a,150)}</div>
+ <input id="nm" placeholder="Dein Name" maxlength="14" value="${E(a.name)}">
+ <p><b>Typ</b></p><div class="row"><button class="${a.sex=='m'?'on':''}" data-a="sex" data-v="m">Männlich</button><button class="${a.sex=='w'?'on':''}" data-a="sex" data-v="w">Weiblich</button></div>
+ <p><b>Frisur</b></p><div class="row">${[0,1,2,3,4].map(i=>`<button class="hs ${a.hair==i?'on':''}" data-a="hair" data-v="${i}">${avatar({...a,hair:i},56)}</button>`).join('')}</div>
+ <p><b>Haarfarbe</b></p>${sw('hairC',HC)}
+ <p><b>Augenfarbe</b></p>${sw('eye',EC)}
+ <p><b>Shirtfarbe</b></p>${sw('shirt',SC)}
+ <p><button class="big" data-a="next">Weiter ▶</button></p></div>`;
+ $('#nm').oninput=e=>{a.name=e.target.value;save()};
+}
+function lobby(){
+ app.innerHTML=`<h1>🎲 Kniffel</h1><div class="card">${avatar(me.avatar,110)}<h2>Hallo ${E(me.avatar.name)}!</h2>
+ <p><button class="big" data-a="newGame">Neues Spiel starten</button></p>
+ <p>oder einem Spiel beitreten:</p><div class="row"><input id="cd" placeholder="Spielcode" maxlength="5" style="max-width:140px;text-transform:uppercase"><button data-a="joinGame">Beitreten</button></div>
+ <p><button data-a="edit">Charakter ändern</button></p></div>`;
+}
+function gameView(){
+ if(!game) return app.innerHTML=`<div class="card">Lade Spiel …<p><button data-a="leave">Zurück</button></p></div>`;
+ const Pl=[game.players[0],game.players[1]], t=game.turn||0, r=game.rolls||0, dice=game.dice||[1,1,1,1,1], held=game.held||[],
+  head=`<h1>🎲 Kniffel</h1><div class="card">Spielcode: <b class="big">${me.code}</b> <button data-a="leave">Verlassen</button></div>`;
+ if(!Pl[1]) return app.innerHTML=head+`<div class="card">${avatar(Pl[0],100)}<p class="big">Warte auf deine Mitspielerin …<br>Schick ihr den Code <b>${me.code}</b> und den Link zu dieser Seite.</p></div>`;
+ const sc=i=>game.scores?.[i]||{}, up=i=>CATS.slice(0,6).reduce((a,c)=>a+(sc(i)[c[0]]||0),0), bo=i=>up(i)>=63?35:0,
+  tot=i=>Object.values(sc(i)).reduce((a,b)=>a+b,0)+bo(i),
+  done=[0,1].every(i=>Object.keys(sc(i)).length==13), my=t===me.idx&&!done;
+ const cell=(i,k)=>{const v=sc(i)[k]; return v!==undefined?v:(my&&i===me.idx&&r?`<button data-a="pick" data-v="${k}">${calc(dice,k)}</button>`:'')};
+ const td=(i,x)=>`<td class="${i==me.idx?'me':''}">${x}</td>`;
+ const rows=CATS.map(([k,n],j)=>`<tr><td>${n}</td>${td(0,cell(0,k))}${td(1,cell(1,k))}</tr>${j==5?`<tr><td>Bonus (ab 63)</td>${td(0,up(0)+'/63 · +'+bo(0))}${td(1,up(1)+'/63 · +'+bo(1))}</tr>`:''}`).join('');
+ const win=tot(0)==tot(1)?null:Pl[tot(0)>tot(1)?0:1];
+ app.innerHTML=head+`<div class="card"><div class="row">${[0,1].map(i=>`<div class="pl ${t===i&&!done?'turn':''}">${avatar(Pl[i],70)}<br><b>${E(Pl[i].name)}</b><br>${tot(i)} Punkte</div>`).join('')}</div></div>
+ <div class="card">${done?`<p class="big">🏆 ${win?E(win.name)+' gewinnt!':'Unentschieden!'}</p>`:
+ `<p class="big">${my?(r?`Du bist dran – Wurf ${r}/3`:'Du bist dran!'):E(Pl[t].name)+' ist dran …'}</p>`}
+ ${done?'':`<div class="row">${dice.map((v,i)=>`<button class="die ${r&&held[i]?'held':''}" data-a="hold" data-v="${i}" ${my&&r&&r<3?'':'disabled'} aria-label="Würfel ${v}">${'⚀⚁⚂⚃⚄⚅'[v-1]}</button>`).join('')}</div>
+ ${my&&r<3?`<p><button class="big" data-a="roll">${r?'Nochmal würfeln':'Würfeln'}</button></p>`:''}
+ ${my&&r?'<p>Würfel antippen = festhalten. Dann ein Feld in der Tabelle wählen.</p>':''}`}</div>
+ <div class="card"><table><tr><th></th>${[0,1].map(i=>`<th>${avatar(Pl[i],40)}<br>${E(Pl[i].name)}</th>`).join('')}</tr>${rows}
+ <tr class="sum"><td>Gesamt</td><td>${tot(0)}</td><td>${tot(1)}</td></tr></table></div>`;
+}
+
+/* ---------- Aktionen ---------- */
+function join(){ screen='game'; unsub&&unsub(); unsub=onValue(gref(),s=>{game=s.val();view()}); view(); }
+const F5=()=>[false,false,false,false,false];
+const act={
+ set(v,k){me.avatar[k]=v;save();view()},
+ sex(v){me.avatar.sex=v;me.avatar.hair=0;save();view()},
+ hair(v){me.avatar.hair=+v;save();view()},
+ next(){if(!me.avatar.name.trim())return alert('Bitte gib einen Namen ein.');me.ready=true;save();screen='lobby';view()},
+ edit(){screen='creator';view()},
+ async newGame(){
+  const code=Array.from({length:5},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join('');
+  await set(ref(db,'games/'+code),{players:{0:me.avatar},turn:0,rolls:0,dice:[1,1,1,1,1],held:F5()});
+  me.code=code;me.idx=0;save();join()},
+ async joinGame(){
+  const code=$('#cd').value.trim().toUpperCase(), s=await get(ref(db,'games/'+code));
+  if(!s.exists())return alert('Dieses Spiel gibt es nicht.');
+  if(s.val().players[1])return alert('Dieses Spiel ist schon voll.');
+  await set(ref(db,`games/${code}/players/1`),me.avatar);
+  me.code=code;me.idx=1;save();join()},
+ leave(){unsub&&unsub();game=null;delete me.code;delete me.idx;save();screen='lobby';view()},
+ roll(){const r=game.rolls||0; if((game.turn||0)!==me.idx||r>=3)return;
+  const h=r?game.held:F5(), dice=(game.dice||[1,1,1,1,1]).map((v,i)=>h[i]?v:1+Math.random()*6|0);
+  update(gref(),{dice,held:h,rolls:r+1})},
+ hold(i){if((game.turn||0)!==me.idx||!game.rolls||game.rolls>=3)return; update(gref(),{['held/'+i]:!(game.held||[])[i]})},
+ pick(k){if((game.turn||0)!==me.idx||!game.rolls)return;
+  update(gref(),{['scores/'+me.idx+'/'+k]:calc(game.dice,k),turn:1-me.idx,rolls:0,held:F5()})}
+};
+app.onclick=e=>{const t=e.target.closest('[data-a]'); if(t) act[t.dataset.a](t.dataset.v,t.dataset.k)};
+
+screen=!me.ready?'creator':me.code?'game':'lobby';
+if(screen=='game') join(); else view();
+</script>
+</body>
+</html>
